@@ -1,0 +1,114 @@
+name: Release macOS App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.1.0 or v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish macOS (arm64)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version & tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW_VER="${{ inputs.version }}"
+          else
+            RAW_VER="${GITHUB_REF_NAME}"
+          fi
+          CLEAN_VER="${RAW_VER#v}"
+          TAG_NAME="v${CLEAN_VER}"
+          echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building SuperMonitor ${TAG_NAME}..."
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Import optional signing certificate from Secrets
+        id: signing
+        env:
+          SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+        shell: bash
+        run: |
+          if [[ -n "$SIGNING_CERT_P12_BASE64" && -n "$SIGNING_IDENTITY" ]]; then
+            KEYCHAIN_PATH="$RUNNER_TEMP/supermonitor-signing.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+            CERT_PATH="$RUNNER_TEMP/signing-cert.p12"
+
+            echo "$SIGNING_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "$SIGNING_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+            rm -f "$CERT_PATH"
+
+            echo "identity=${SIGNING_IDENTITY}" >> "$GITHUB_OUTPUT"
+            echo "keychain=${KEYCHAIN_PATH}" >> "$GITHUB_OUTPUT"
+            echo "Using persistent signing certificate from Secrets."
+          else
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            echo "No signing secrets configured; falling back to ad-hoc signing (-)."
+          fi
+
+      - name: Build DMG & Auto-Update ZIP
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          GITHUB_REPO: ${{ github.repository }}
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: |
+          chmod +x scripts/build-dmg.sh
+          ./scripts/build-dmg.sh
+
+      - name: Verify SHA-256 checksums
+        working-directory: dist
+        run: |
+          shasum -a 256 -c "SuperMonitor-${{ steps.meta.outputs.version }}-arm64.dmg.sha256"
+          shasum -a 256 -c "SuperMonitor-${{ steps.meta.outputs.version }}-arm64.zip.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          ASSETS=(
+            "dist/SuperMonitor-${VER}-arm64.dmg"
+            "dist/SuperMonitor-${VER}-arm64.dmg.sha256"
+            "dist/SuperMonitor-${VER}-arm64.zip"
+            "dist/SuperMonitor-${VER}-arm64.zip.sha256"
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "SuperMonitor ${TAG}" \
+              --generate-notes
+          fi
+
+      - name: Cleanup temporary signing keychain
+        if: always() && steps.signing.outputs.keychain != ''
+        run: |
+          security delete-keychain "${{ steps.signing.outputs.keychain }}" 2>/dev/null || true

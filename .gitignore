@@ -1,0 +1,44 @@
+# SwiftPM & isolated local dev builds
+.build/
+.dev-build/
+.swiftpm/
+
+# Local release & packaging outputs
+dist/
+*.dmg
+*.zip
+*.pkg
+*.sha256
+*.app/
+
+# Code signing certificates, keys & local secrets
+*.p12
+*.pfx
+*.cer
+*.crt
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+*.secret
+
+# Xcode user data (if ever opened in Xcode)
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# Logs & temporary files
+*.log
+tmp/
+.tmp/
+
+# macOS & editor junk
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.idea/
+.vscode/
