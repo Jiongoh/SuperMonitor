@@ -63,6 +63,10 @@ struct QuotaDetailPanelView: View {
                             updateAvailableBanner(release)
                         }
 
+                        if activeProvider == .gemini && !store.isAccessibilityTrusted && !store.dismissedAccessibilityBanner {
+                            accessibilityPermissionBanner
+                        }
+
                         contentBody
 
                         TokenTrendChartView(
@@ -447,6 +451,86 @@ struct QuotaDetailPanelView: View {
         if store.isShowingAlertSettings { return "alert-settings" }
         if store.isShowingUpdatePanel { return "update-panel" }
         return "\(activeProvider.rawValue)-\(activeDisplayStyle.rawValue)"
+    }
+
+    private var accessibilityPermissionBanner: some View {
+        AppleInnerTile(cornerRadius: 13, padding: 11) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "hand.raised.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(AgentProvider.gemini.brandThemeColor)
+                        .padding(.top, 1)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("开启辅助功能以实时监测 Gemini 工作态")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ShadcnTokens.foreground)
+                        Text("点击申请将自动弹出系统授权窗并把 SuperMonitor 加入辅助功能列表，无需手动查找应用。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(ShadcnTokens.mutedForeground)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            store.dismissedAccessibilityBanner = true
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(ShadcnTokens.subtleForeground)
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .help("暂不提示")
+                }
+
+                HStack(spacing: 6) {
+                    Button {
+                        store.requestAccessibilityPermission()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "lock.open.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("一键申请辅助功能权限")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(ShadcnTokens.foreground)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(AgentProvider.gemini.brandThemeColor.opacity(0.26))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(AgentProvider.gemini.brandThemeColor.opacity(0.55), lineWidth: 0.75)
+                        )
+                    }
+                    .buttonStyle(ShadcnPressableStyle(pressedScale: 0.94))
+
+                    Button {
+                        MonitorStore.openAccessibilityPrivacySettings()
+                    } label: {
+                        Text("打开辅助功能设置")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(ShadcnTokens.mutedForeground)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.white.opacity(0.06))
+                            )
+                    }
+                    .buttonStyle(ShadcnPressableStyle(pressedScale: 0.94))
+
+                    Spacer()
+                }
+            }
+        }
     }
 
     private func updateAvailableBanner(_ release: GitHubReleaseInfo) -> some View {

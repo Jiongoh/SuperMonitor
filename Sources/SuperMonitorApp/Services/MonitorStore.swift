@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Combine
 import Foundation
 import SuperMonitorCore
@@ -40,6 +41,12 @@ final class MonitorStore: ObservableObject {
     @Published var alertSettings: AlertSettings {
         didSet {
             saveAlertSettings(alertSettings)
+        }
+    }
+    @Published private(set) var isAccessibilityTrusted: Bool = AXIsProcessTrusted()
+    @Published var dismissedAccessibilityBanner: Bool {
+        didSet {
+            UserDefaults.standard.set(dismissedAccessibilityBanner, forKey: Self.dismissedAccessibilityBannerKey)
         }
     }
     @Published private(set) var iMessagePermission: IMessagePermissionStatus = .notDetermined
@@ -125,6 +132,8 @@ final class MonitorStore: ObservableObject {
     private static let sentAlertKeysDefaultsKey = "SuperMonitor.SentAlertKeys.v1"
     private static let autoCheckUpdatesDefaultsKey = "SuperMonitor.AutoCheckUpdates.v1"
     private static let skippedUpdateVersionDefaultsKey = "SuperMonitor.SkippedUpdateVersion.v1"
+    private static let hasPromptedAccessibilityKey = "SuperMonitor.HasPromptedAccessibility.v1"
+    private static let dismissedAccessibilityBannerKey = "SuperMonitor.DismissedAccessibilityBanner.v1"
 
     init(
         collector: CodexBarCollector = CodexBarCollector(),
@@ -150,6 +159,7 @@ final class MonitorStore: ObservableObject {
             self.autoCheckUpdates = true
         }
         self.skippedUpdateVersion = UserDefaults.standard.string(forKey: Self.skippedUpdateVersionDefaultsKey)
+        self.dismissedAccessibilityBanner = UserDefaults.standard.bool(forKey: Self.dismissedAccessibilityBannerKey)
         self.alertSettings = Self.loadAlertSettings()
         let savedSentKeys = Set(UserDefaults.standard.stringArray(forKey: Self.sentAlertKeysDefaultsKey) ?? [])
         self.alertEvaluator = QuotaAlertEvaluator(sentAlertKeys: savedSentKeys)
@@ -181,6 +191,16 @@ final class MonitorStore: ObservableObject {
             await refreshAll(force: true)
         }
 
+        // First-launch native macOS Accessibility prompt (runs at most once, auto-registers SuperMonitor in Settings).
+        if !AXIsProcessTrusted() && !UserDefaults.standard.bool(forKey: Self.hasPromptedAccessibilityKey) {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(1400))
+                guard let self, !Task.isCancelled else { return }
+                UserDefaults.standard.set(true, forKey: Self.hasPromptedAccessibilityKey)
+                self.requestAccessibilityPermission()
+            }
+        }
+
         // Conservative background scheduler: checks every 60s and only refreshes providers whose individual interval elapsed.
         refreshLoopTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -206,6 +226,10 @@ final class MonitorStore: ObservableObject {
         activityLoopTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { break }
+                let trusted = AXIsProcessTrusted()
+                if self.isAccessibilityTrusted != trusted {
+                    self.isAccessibilityTrusted = trusted
+                }
                 let previousWorking = self.workingProviders
                 let detected = await self.activityDetector.detectWorkingProviders()
                 let now = Date()
@@ -458,6 +482,18 @@ final class MonitorStore: ObservableObject {
                     self.quotaHistories[provider] = samples
                 }
             }
+        }
+    }
+
+    func requestAccessibilityPermission() {
+        NSApp.activate(ignoringOtherApps: true)
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        isAccessibilityTrusted = AXIsProcessTrustedWithOptions(options)
+    }
+
+    static func openAccessibilityPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 

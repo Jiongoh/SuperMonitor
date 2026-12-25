@@ -345,9 +345,9 @@ final class FloatingOrbController: NSObject {
         // Smoothly resize the open detail popover whenever switching agent tabs, display styles, settings, update view, or fresh data.
         store.$selectedProvider
             .combineLatest(store.$states, store.$providerDisplayStyles, store.$isShowingAlertSettings)
-            .combineLatest(store.$isShowingUpdatePanel, store.$updateState)
+            .combineLatest(store.$isShowingUpdatePanel, store.$updateState, store.$isAccessibilityTrusted)
             .debounce(for: .milliseconds(45), scheduler: RunLoop.main)
-            .sink { [weak self] left, _, _ in
+            .sink { [weak self] left, _, _, _ in
                 guard let self else { return }
                 self.statusItem?.menu = self.buildContextMenu()
                 guard left.0 != nil, self.store.isDetailPresented, self.detailPanel.isVisible else { return }
@@ -797,6 +797,16 @@ final class FloatingOrbController: NSObject {
         updateItem.target = self
         menu.addItem(updateItem)
 
+        if !store.isAccessibilityTrusted {
+            let axItem = NSMenuItem(
+                title: "申请辅助功能权限（Gemini 实时亮灯）…",
+                action: #selector(menuRequestAccessibility),
+                keyEquivalent: ""
+            )
+            axItem.target = self
+            menu.addItem(axItem)
+        }
+
         let demoBreathItem = NSMenuItem(title: "预览多 Agent 并发流光效果（8 秒）", action: #selector(menuDemoBreathingLights), keyEquivalent: "")
         demoBreathItem.target = self
         menu.addItem(demoBreathItem)
@@ -831,6 +841,10 @@ final class FloatingOrbController: NSObject {
 
     @objc private func menuCheckForUpdates() {
         store.openUpdatePanel(triggerCheck: true)
+    }
+
+    @objc private func menuRequestAccessibility() {
+        store.requestAccessibilityPermission()
     }
 
     @objc private func menuDemoBreathingLights() {
