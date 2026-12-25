@@ -53,6 +53,7 @@ jobs:
             KEYCHAIN_PATH="$RUNNER_TEMP/supermonitor-signing.keychain-db"
             KEYCHAIN_PASS="$(uuidgen)"
             CERT_PATH="$RUNNER_TEMP/signing-cert.p12"
+            PUB_CERT_PATH="$RUNNER_TEMP/signing-cert.pem"
 
             echo "$SIGNING_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
             security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
@@ -61,7 +62,13 @@ jobs:
             security import "$CERT_PATH" -P "$SIGNING_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
-            rm -f "$CERT_PATH"
+
+            # Trust self-signed code signing cert inside the ephemeral runner so codesign succeeds cleanly
+            /usr/bin/openssl pkcs12 -in "$CERT_PATH" -clcerts -nokeys -passin "env:SIGNING_CERT_PASSWORD" -out "$PUB_CERT_PATH" 2>/dev/null || true
+            if [[ -s "$PUB_CERT_PATH" ]]; then
+              sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$PUB_CERT_PATH" || true
+            fi
+            rm -f "$CERT_PATH" "$PUB_CERT_PATH"
 
             echo "identity=${SIGNING_IDENTITY}" >> "$GITHUB_OUTPUT"
             echo "keychain=${KEYCHAIN_PATH}" >> "$GITHUB_OUTPUT"
