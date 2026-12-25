@@ -1,73 +1,47 @@
 # SuperMonitor
 
-极简悬浮式 macOS AI 额度与实时工作态监测应用（纯 SwiftPM + SwiftUI + `codexbar` CLI）。
+极简悬浮式 macOS AI 额度与实时工作态监测应用，基于原生 SwiftUI 构建，底层额度采集依托 [`codexbar`](https://github.com/steipete/CodexBar) CLI。
 
-## 核心特性
+## 核心功能
 
-* **边缘吸附黑色悬浮球**：常驻贴边显示 360° 完整圆盘的内侧半圆（均分为 4 个 45° 扇形），承载 **Codex、Claude、Gemini、Antigravity** 四个 Agent 图标及外沿剩余额度微弧；平时轻巧收拢，悬停平滑放大，拖拽离边自动展开为满圆并持续旋转，松手丝滑回弹吸附。
-* **实时工作态霓虹流光**：本地低开销实时监测各 Agent 工作态（零云端上报），工作时对应图标亮起品牌主题色呼吸灯，并在圆盘边缘呈现柔和渐入渐出的流光霓虹阴影。
-* **Apple 毛玻璃详情面板**：点击扇形展开暗色液态玻璃面板，支持按 Agent 独立切换 **能量条（方案 C）** 与 **环形仪表（方案 D）** 两种额度展示样式。
-* **Token 消耗与缓存趋势图**：内置 Swift Charts 双折线图（支持 `30m / 1h / 24h / 7d / 30d` 切换），展示本地 Token 消耗、缓存命中量、等效 API 价值与缓存已省金额（USD），并展示 `codexbar CLI` 校准的模型单价。
-* **额度提醒（macOS 原生通知 + 进程内原生 iMessage）**：
-  * 支持预警 / 告急双档阈值、同一重置周期去重、额度重置满血提醒及单平台静音；
-  * **iMessage 手机提醒**：原生内置于 `SuperMonitor.app` 进程内（零 `LaunchAgent`），只读监测本机「信息」登录的 Apple ID，支持填写任意接收方 Apple ID / 手机号。
-  * > **iMessage 提醒注意事项**：
-    > 1. 如果接收方与 Mac 发件端为**同一个 Apple ID（给自己发消息）**，苹果多端已读同步机制可能导致 iPhone 锁屏静默不弹窗；建议 Mac 登录备用 Apple ID 发往手机主号。
-    > 2. 首次使用前，请先在 Mac 自带「信息」App 中手动给接收方发送过至少 1 条消息建立会话，并在系统授权弹窗中允许 SuperMonitor 控制「信息」。
-* **GitHub Releases 轻量原生自动更新**：
-  * 首次安装只需拖入一次 `.dmg`，后续更新可直接在 App 内检查 GitHub Releases，通过 `URLSession` 下载 `.zip` 并经 `CryptoKit` 校验 `SHA-256` 后自动替换并重启（不经过浏览器隔离标记）。
-* **安全与防风控**：
-  * 额度采集委托给本机 `codexbar` CLI；
-  * **Claude** 仅走官方 `claude` CLI（`--source cli`），不抓浏览器 Cookie；未连接时明确提示暂无数据；
-  * **Gemini App** 采用 15 分钟低频刷新 + 限流退避保护。
-* **零 `DerivedData` 污染**：开发构建产物完全隔离在项目内 `.dev-build/` 并写入 `.metadata_never_index`，不会被 macOS Spotlight 索引。
+* **边缘吸附悬浮圆盘**
+  * 常驻贴靠屏幕任意边缘，以半圆形态呈现 4 个均分扇形，分别对应 **Codex、Claude、Gemini、Antigravity** 四个 AI Agent，并沿外圈展示实时剩余额度微弧。
+  * 平时轻巧收拢不遮挡视线，鼠标悬停平滑展开；拖拽离边时自动展开为完整圆形并匀速旋转，松手后平滑回弹贴边。
+* **实时工作态霓虹流光**
+  * 100% 本地低开销监测各 Agent 运行状态，工作时对应图标亮起品牌主题色呼吸灯，圆盘边缘浮现渐入渐出的流光霓虹阴影。
+* **Apple 液态玻璃详情面板**
+  * 点击任意扇形展开暗色毛玻璃详情卡片，支持为每个 Agent 独立切换 **能量条** 与 **环形仪表** 两种额度展示视图。
+* **Token 消耗与缓存趋势分析**
+  * 内置 Swift Charts 双折线图，支持 `30m / 1h / 24h / 7d / 30d` 时间范围切换，直观展示总 Token 消耗与缓存命中趋势。
+  * 同步统计当前筛选区间内的 **消耗 Tokens、命中缓存、等效 API 价值与缓存已省金额（USD）**，并标注 `codexbar CLI` 校准的模型单价。
+* **额度提醒（macOS 系统通知 + iMessage 手机提醒）**
+  * 支持预警 / 告急双档低额度阈值、同一重置周期内自动去重、额度重置满血提醒及单平台独立静音。
+  * **原生进程内 iMessage 提醒**：自动只读监测本机「信息」登录的 Apple ID，支持推送到指定 Apple ID 或手机号。
+  * > **iMessage 使用提示**：
+    > 1. 若接收方与 Mac 发件端为**同一个 Apple ID（给自己发消息）**，苹果多端已读同步机制可能导致 iPhone 锁屏静默不弹窗；推荐使用 Mac 登录备用 Apple ID 发往手机主号。
+    > 2. 首次使用前，请先在 Mac 自带「信息」App 中手动向接收方发送过至少 1 条消息以建立会话，并在系统弹窗中允许 SuperMonitor 控制「信息」。
+* **应用内自动更新**
+  * 首次安装后，后续版本可直接在面板或菜单栏内从 GitHub Releases 检查更新，自动校验 `SHA-256` 完整性并完成替换重启。
+* **隐私与防风控设计**
+  * 所有状态监测与历史统计均在本地完成，无第三方后端上报。
+  * **Claude** 仅通过官方 `claude` CLI（`--source cli`）采集，不抓取浏览器 Cookie；未连接时明确提示暂无数据。
+  * **Gemini App** 采用低频刷新与限流自动退避保护，降低风控风险。
 
-## 本地开发
+## 环境要求与安装
 
-```bash
-# 运行核心单元测试
-swift test
+* **系统要求**：macOS 14.0+（Apple Silicon）
+* **前置依赖**：本机需已安装并配置 [`codexbar`](https://github.com/steipete/CodexBar) CLI
+* **安装方式**：前往本仓库 [Releases](https://github.com/Jiongoh/SuperMonitor/releases) 下载最新 `.dmg` 拖入「应用程序」即可；后续更新可直接在应用内一键完成。
 
-# 单次构建并启动（产物隔离在 .dev-build/）
-./scripts/dev.sh
+### 按需权限说明
 
-# 监听 Sources/ 变动自动增量重编并重启
-./scripts/dev.sh --watch
-```
+| 权限 | 用途 |
+| :--- | :--- |
+| **完全磁盘访问权限** | 用于 `codexbar` 读取 Gemini App 额度状态（按需开启） |
+| **自动化（控制「信息」）** | 用于通过 iMessage 发送额度提醒至手机（按需开启） |
+| **辅助功能** | 用于实时检测 Gemini App 工作状态指示灯（按需开启） |
 
-## 打包与自动发布（GitHub Actions）
+## 鸣谢
 
-### 1. 本机手动打包
-
-```bash
-# 使用本机永久代码签名证书（推荐，更新覆盖 /Applications 时可保留完全磁盘访问/自动化/辅助功能权限）
-VERSION=0.1.0 SIGNING_IDENTITY="SuperMonitor Local" ./scripts/build-dmg.sh
-
-# 或 Ad-hoc 签名打包
-VERSION=0.1.0 ./scripts/build-dmg.sh
-```
-
-脚本会在 `dist/` 中同时产出：
-- `SuperMonitor-<version>-arm64.dmg` 及 `.dmg.sha256`（首次安装用）
-- `SuperMonitor-<version>-arm64.zip` 及 `.zip.sha256`（App 内自动更新用）
-
-### 2. GitHub Actions 自动发包
-
-推送 `v*` 版本标签即可自动触发 [.github/workflows/release.yml](.github/workflows/release.yml) 完成单元测试、打包与 GitHub Release 发布（也可在 Actions 页面手动触发 `workflow_dispatch`）：
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-### 3. 可选：为自动更新保留 macOS 隐私权限（持久化签名证书）
-
-如果希望通过 GitHub Actions 发布的版本在你本机自动更新后**自动保留完全磁盘访问、iMessage 自动化与辅助功能权限**：
-1. 在 macOS「钥匙串访问」→ 证书助理 → 创建证书（名称如 `SuperMonitor Local`，类型选择 **代码签名**）；
-2. 将该证书导出为 `.p12` 并执行 `base64 -i cert.p12 | pbcopy`；
-3. 在仓库 `Settings → Secrets and variables → Actions` 中添加 3 个 Secret：
-   - `SIGNING_CERT_P12_BASE64`
-   - `SIGNING_CERT_PASSWORD`
-   - `SIGNING_IDENTITY`（证书名称，如 `SuperMonitor Local`）
-
-未配置上述 Secret 时，工作流会自动回退到 Ad-hoc 签名并正常发布。
+* **[CodexBar](https://github.com/steipete/CodexBar)**：特别感谢 CodexBar 项目及 `codexbar` CLI，SuperMonitor 的多平台 AI 额度采集与模型单价校准能力均依托 CodexBar 实现。
+* **[shadcn/ui](https://ui.shadcn.com/)**：详情面板的暗色卡片层次、标签切换与微动效设计参考了 shadcn/ui 与 Apple HIG 设计语言。
