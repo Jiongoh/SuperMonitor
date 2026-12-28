@@ -39,9 +39,11 @@ actor AgentActivityDetector {
             active.insert(.claude)
         }
 
-        // 5. Fallback CPU probe only when AX is unavailable for Gemini or CLI processes are active.
-        if !AXIsProcessTrusted() || (!active.contains(.codex) && !active.contains(.claude)) {
-            let cpuActive = await detectActiveByProcessCPU(includeGeminiFallback: !AXIsProcessTrusted())
+        // 5. Fallback CPU probe only for Codex/Claude CLI processes when session logs are quiet.
+        // Gemini App intentionally never falls back to CPU (idle WebView can spike >50% CPU);
+        // Gemini activity strictly relies on Accessibility Stop-button detection.
+        if !active.contains(.codex) && !active.contains(.claude) {
+            let cpuActive = await detectActiveByProcessCPU()
             active.formUnion(cpuActive)
         }
 
@@ -426,11 +428,10 @@ actor AgentActivityDetector {
 
     // MARK: - Process CPU Fallback Probe
 
-    private func detectActiveByProcessCPU(includeGeminiFallback: Bool) async -> Set<AgentProvider> {
+    private func detectActiveByProcessCPU() async -> Set<AgentProvider> {
         let output = await runPS()
         guard !output.isEmpty else { return [] }
 
-        var geminiCPU = 0.0
         var codexCPU = 0.0
         var claudeCPU = 0.0
 
@@ -445,9 +446,7 @@ actor AgentActivityDetector {
                 continue
             }
 
-            if includeGeminiFallback && lower.contains("/applications/gemini.app/") {
-                geminiCPU += cpu
-            } else if lower.contains("/bin/codex") || lower.hasSuffix("/codex") || lower.contains("/applications/codex.app/") {
+            if lower.contains("/bin/codex") || lower.hasSuffix("/codex") || lower.contains("/applications/codex.app/") {
                 codexCPU += cpu
             } else if lower.contains("/bin/claude") || lower.hasSuffix("/claude") || lower.contains("/applications/claude.app/") {
                 claudeCPU += cpu
@@ -455,7 +454,6 @@ actor AgentActivityDetector {
         }
 
         var result = Set<AgentProvider>()
-        if includeGeminiFallback && geminiCPU >= 5.0 { result.insert(.gemini) }
         if codexCPU >= 4.0 { result.insert(.codex) }
         if claudeCPU >= 4.0 { result.insert(.claude) }
         return result

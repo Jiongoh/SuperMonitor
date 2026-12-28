@@ -21,6 +21,25 @@ final class MonitorStore: ObservableObject {
     @Published var isDetailPresented: Bool = false
     @Published var isShowingAlertSettings: Bool = false
     @Published var isShowingUpdatePanel: Bool = false
+    @Published var isShowingProjectUsage: Bool = false
+    @Published private(set) var projectUsageReport: ProjectUsageReport = .empty
+    @Published private(set) var isLoadingProjectUsage: Bool = false
+    @Published var projectUsageRange: ProjectUsageTimeRange {
+        didSet {
+            UserDefaults.standard.set(projectUsageRange.rawValue, forKey: Self.projectUsageRangeDefaultsKey)
+            Task { await refreshProjectUsage() }
+        }
+    }
+    @Published var projectUsageFilter: ProjectUsageProviderFilter = .all {
+        didSet {
+            Task { await refreshProjectUsage() }
+        }
+    }
+    @Published var projectUsageSortMode: ProjectUsageSortMode = .tokens {
+        didSet {
+            Task { await refreshProjectUsage() }
+        }
+    }
     @Published private(set) var updateState: AppUpdateState = .idle
     @Published var autoCheckUpdates: Bool {
         didSet {
@@ -134,6 +153,7 @@ final class MonitorStore: ObservableObject {
     private static let skippedUpdateVersionDefaultsKey = "SuperMonitor.SkippedUpdateVersion.v1"
     private static let hasPromptedAccessibilityKey = "SuperMonitor.HasPromptedAccessibility.v1"
     private static let dismissedAccessibilityBannerKey = "SuperMonitor.DismissedAccessibilityBanner.v1"
+    private static let projectUsageRangeDefaultsKey = "SuperMonitor.ProjectUsageRange.v1"
 
     init(
         collector: CodexBarCollector = CodexBarCollector(),
@@ -173,6 +193,12 @@ final class MonitorStore: ObservableObject {
             self.selectedTrendRange = range
         } else {
             self.selectedTrendRange = .h24
+        }
+        if let rawProjRange = UserDefaults.standard.string(forKey: Self.projectUsageRangeDefaultsKey),
+           let projRange = ProjectUsageTimeRange(rawValue: rawProjRange) {
+            self.projectUsageRange = projRange
+        } else {
+            self.projectUsageRange = .all
         }
 
         var initial: [AgentProvider: ProviderFetchState] = [:]
@@ -263,6 +289,9 @@ final class MonitorStore: ObservableObject {
                 if !justFinished.isEmpty {
                     Task { [weak self] in
                         await self?.refreshTrends()
+                        if self?.isShowingProjectUsage == true {
+                            await self?.refreshProjectUsage()
+                        }
                     }
                 }
                 for provider in justFinished where provider.isEnabledByDefault && !provider.usesBrowserCookies {
@@ -339,6 +368,7 @@ final class MonitorStore: ObservableObject {
             selectedProvider = .antigravity
         }
         isShowingAlertSettings = false
+        isShowingProjectUsage = false
         isShowingUpdatePanel = true
         if !isDetailPresented {
             onSelectionChanged?(selectedProvider)
@@ -346,6 +376,36 @@ final class MonitorStore: ObservableObject {
         if triggerCheck {
             Task { await checkForUpdates(userInitiated: true) }
         }
+    }
+
+    func openProjectUsagePanel() {
+        if selectedProvider == nil {
+            selectedProvider = .antigravity
+        }
+        isShowingAlertSettings = false
+        isShowingUpdatePanel = false
+        isShowingProjectUsage = true
+        if !isDetailPresented {
+            onSelectionChanged?(selectedProvider)
+        }
+        Task { await refreshProjectUsage() }
+    }
+
+    func refreshProjectUsage() async {
+        isLoadingProjectUsage = true
+        let range = projectUsageRange
+        let filter = projectUsageFilter
+        let sortMode = projectUsageSortMode
+        let report = await historyStore.projectUsageReport(
+            range: range,
+            filter: filter,
+            sortMode: sortMode
+        )
+        // Guard against stale async completion if user changed filters mid-flight.
+        if projectUsageRange == range && projectUsageFilter == filter && projectUsageSortMode == sortMode {
+            projectUsageReport = report
+        }
+        isLoadingProjectUsage = false
     }
 
     /// Preview all 4 brand-color breathing lights simultaneously for 8 seconds.
@@ -375,6 +435,9 @@ final class MonitorStore: ObservableObject {
 
     func selectProvider(_ provider: AgentProvider) {
         selectedProvider = provider
+        isShowingAlertSettings = false
+        isShowingUpdatePanel = false
+        isShowingProjectUsage = false
         Task { await refreshTrends(for: provider) }
         if !isDetailPresented {
             onSelectionChanged?(selectedProvider)
@@ -390,6 +453,7 @@ final class MonitorStore: ObservableObject {
         isDetailPresented = false
         isShowingAlertSettings = false
         isShowingUpdatePanel = false
+        isShowingProjectUsage = false
         selectedProvider = nil
     }
 

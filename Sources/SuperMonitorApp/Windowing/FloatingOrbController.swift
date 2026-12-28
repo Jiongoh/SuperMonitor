@@ -342,15 +342,16 @@ final class FloatingOrbController: NSObject {
             self.statusItem?.menu = self.buildContextMenu()
         }
 
-        // Smoothly resize the open detail popover whenever switching agent tabs, display styles, settings, update view, or fresh data.
+        // Smoothly resize the open detail popover whenever switching agent tabs, display styles, settings, update view, project view, or fresh data.
         store.$selectedProvider
             .combineLatest(store.$states, store.$providerDisplayStyles, store.$isShowingAlertSettings)
             .combineLatest(store.$isShowingUpdatePanel, store.$updateState, store.$isAccessibilityTrusted)
+            .combineLatest(store.$isShowingProjectUsage, store.$projectUsageReport)
             .debounce(for: .milliseconds(45), scheduler: RunLoop.main)
-            .sink { [weak self] left, _, _, _ in
+            .sink { [weak self] combined, _, _ in
                 guard let self else { return }
                 self.statusItem?.menu = self.buildContextMenu()
-                guard left.0 != nil, self.store.isDetailPresented, self.detailPanel.isVisible else { return }
+                guard combined.0.0 != nil, self.store.isDetailPresented, self.detailPanel.isVisible else { return }
                 self.positionDetailPanel(animated: true)
             }
             .store(in: &cancellables)
@@ -787,6 +788,10 @@ final class FloatingOrbController: NSObject {
         refreshItem.target = self
         menu.addItem(refreshItem)
 
+        let projectItem = NSMenuItem(title: "项目 Token 消耗统计…", action: #selector(menuOpenProjectUsage), keyEquivalent: "p")
+        projectItem.target = self
+        menu.addItem(projectItem)
+
         let updateTitle: String = {
             if let release = store.hasVisibleAvailableUpdate {
                 return "发现新版本 \(release.tagName) — 立即更新…"
@@ -837,6 +842,10 @@ final class FloatingOrbController: NSObject {
         Task {
             await store.refreshAll(force: true)
         }
+    }
+
+    @objc private func menuOpenProjectUsage() {
+        store.openProjectUsagePanel()
     }
 
     @objc private func menuCheckForUpdates() {

@@ -130,6 +130,10 @@ public struct TokenUsageEvent: Equatable, Sendable {
     public let outputTokens: Int
     public let cacheReadTokens: Int
     public let cacheWriteTokens: Int
+    /// Normalized canonical project root path (e.g. `/Users/.../Projects/SuperMonitor`), or `nil` for unattributed chats.
+    public let projectPath: String?
+    /// Unique conversation/session identifier for per-project session counting.
+    public let sessionID: String?
 
     /// 口径 A Line 1: Total tokens processed (input + output + cache read + cache write).
     public var totalTokens: Int {
@@ -147,7 +151,9 @@ public struct TokenUsageEvent: Equatable, Sendable {
         uncachedInputTokens: Int,
         outputTokens: Int,
         cacheReadTokens: Int,
-        cacheWriteTokens: Int = 0
+        cacheWriteTokens: Int = 0,
+        projectPath: String? = nil,
+        sessionID: String? = nil
     ) {
         self.timestamp = timestamp
         self.model = model
@@ -155,6 +161,8 @@ public struct TokenUsageEvent: Equatable, Sendable {
         self.outputTokens = max(0, outputTokens)
         self.cacheReadTokens = max(0, cacheReadTokens)
         self.cacheWriteTokens = max(0, cacheWriteTokens)
+        self.projectPath = projectPath
+        self.sessionID = sessionID
     }
 }
 
@@ -512,7 +520,7 @@ public enum TokenTrendAggregator {
         )
     }
 
-    private static func resolveRate(
+    public static func resolveRate(
         for model: String?,
         from rates: [ModelPricingRate],
         fallbackProvider: AgentProvider

@@ -391,4 +391,145 @@ struct CodexBarParserTests {
         #expect(parsed == validHash)
         #expect(GitHubReleaseParser.parseSHA256Text("not-a-hash") == nil)
     }
+
+    @Test("Normalizes project URIs and classifies temporary chat directories")
+    func normalizesProjectPaths() {
+        #expect(
+            ProjectPathNormalizer.parseWorkspaceURIsJSON(#"["file:///Users/dev/Projects/VPS%20Status"]"#)
+                == "/Users/dev/Projects/VPS Status"
+        )
+        #expect(ProjectPathNormalizer.normalizeRawPath("outside-of-project") == nil)
+        #expect(ProjectPathNormalizer.isTemporaryChatPath("/Users/dev/Documents/Codex/2026-12-09/ban") == true)
+        #expect(ProjectPathNormalizer.isTemporaryChatPath("/Users/dev") == true)
+        #expect(ProjectPathNormalizer.isTemporaryChatPath("/Users/dev/Projects/SuperMonitor") == false)
+    }
+
+    @Test("Aggregates cross-agent per-project tokens, USD cost, cache savings, and filters")
+    func aggregatesCrossAgentProjectUsage() {
+        let now = Date(timeIntervalSince1970: 1_766_900_000)
+        let agRate = ModelPricingRate(
+            modelName: "gemini-4-neon",
+            inputPerMillionUSD: 3.0,
+            cacheReadPerMillionUSD: 0.15,
+            outputPerMillionUSD: 15.0,
+            isCalibratedFromCodexBar: true
+        )
+        let codexRate = ModelPricingRate(
+            modelName: "codex-default",
+            inputPerMillionUSD: 1.5,
+            cacheReadPerMillionUSD: 0.15,
+            outputPerMillionUSD: 12.0,
+            isCalibratedFromCodexBar: true
+        )
+
+        let eventsByProvider: [AgentProvider: [TokenUsageEvent]] = [
+            .antigravity: [
+                // 2h ago in SuperMonitor (1M tokens: 50k uncached, 50k out, 900k cached)
+                TokenUsageEvent(
+                    timestamp: now.addingTimeInterval(-7_200),
+                    model: "gemini-4-neon",
+                    uncachedInputTokens: 50_000,
+                    outputTokens: 50_000,
+                    cacheReadTokens: 900_000,
+                    projectPath: "/Users/dev/Projects/SuperMonitor",
+                    sessionID: "ag-1"
+                ),
+                // 40 days ago in OldProject (should only show in .all)
+                TokenUsageEvent(
+                    timestamp: now.addingTimeInterval(-40 * 86_400),
+                    model: "gemini-4-neon",
+                    uncachedInputTokens: 100_000,
+                    outputTokens: 20_000,
+                    cacheReadTokens: 380_000,
+                    projectPath: "/Users/dev/Projects/OldProject",
+                    sessionID: "ag-old"
+                ),
+                // Outside-of-project chat -> unattributed
+                TokenUsageEvent(
+                    timestamp: now.addingTimeInterval(-3_600),
+                    model: "gemini-4-neon",
+                    uncachedInputTokens: 10_000,
+                    outputTokens: 5_000,
+                    cacheReadTokens: 85_000,
+                    projectPath: nil,
+                    sessionID: "ag-chat"
+                )
+            ],
+            .codex: [
+                // Same SuperMonitor project (500k tokens) -> merges cleanly with Antigravity!
+                TokenUsageEvent(
+                    timestamp: now.addingTimeInterval(-1_800),
+                    model: "codex-default",
+                    uncachedInputTokens: 40_000,
+                    outputTokens: 10_000,
+                    cacheReadTokens: 450_000,
+                    projectPath: "/Users/dev/Projects/SuperMonitor",
+                    sessionID: "cx-1"
+                ),
+                // Codex temporary chat directory -> unattributed
+                TokenUsageEvent(
+                    timestamp: now.addingTimeInterval(-1_200),
+                    model: "codex-default",
+                    uncachedInputTokens: 5_000,
+                    outputTokens: 5_000,
+                    cacheReadTokens: 40_000,
+                    projectPath: "/Users/dev/Documents/Codex/2026-12-28/scratch",
+                    sessionID: "cx-tmp"
+                )
+            ]
+        ]
+
+        let rates: [AgentProvider: [ModelPricingRate]] = [
+            .antigravity: [agRate],
+            .codex: [codexRate]
+        ]
+
+        // 1. All-time merged report
+        let allReport = ProjectUsageAggregator.aggregate(
+            eventsByProvider: eventsByProvider,
+            ratesByProvider: rates,
+            range: .all,
+            filter: .all,
+            sortMode: .tokens,
+            now: now
+        )
+        #expect(allReport.projects.count == 2)
+        #expect(allReport.projects[0].displayName == "SuperMonitor")
+        #expect(allReport.projects[0].totalTokens == 1_500_000)
+        #expect(allReport.projects[0].cachedTokens == 1_350_000)
+        #expect(abs(allReport.projects[0].cacheHitRate - 0.90) < 0.001)
+        #expect(allReport.projects[0].sessionCount == 2)
+        #expect(allReport.projects[0].providerBreakdowns.count == 2)
+        #expect(allReport.projects[0].providerBreakdowns[0].provider == .antigravity)
+        #expect(allReport.projects[0].providerBreakdowns[0].primaryModelName == "gemini-4-neon")
+        #expect(allReport.projects[0].providerBreakdowns[1].primaryModelName == "codex-default")
+        #expect(abs(allReport.projects[0].providerBreakdowns[0].shareOfProjectTokens - (1_000_000.0 / 1_500_000.0)) < 0.001)
+        #expect(allReport.unattributed?.totalTokens == 150_000)
+        #expect(allReport.grandTotalTokens == 2_150_000)
+
+        // 2. 24h range excludes 40-day-old OldProject
+        let h24Report = ProjectUsageAggregator.aggregate(
+            eventsByProvider: eventsByProvider,
+            ratesByProvider: rates,
+            range: .h24,
+            filter: .all,
+            sortMode: .tokens,
+            now: now
+        )
+        #expect(h24Report.projects.count == 1)
+        #expect(h24Report.projects[0].displayName == "SuperMonitor")
+
+        // 3. Codex-only filter isolates Codex contribution
+        let codexOnly = ProjectUsageAggregator.aggregate(
+            eventsByProvider: eventsByProvider,
+            ratesByProvider: rates,
+            range: .all,
+            filter: .codex,
+            sortMode: .tokens,
+            now: now
+        )
+        #expect(codexOnly.projects.count == 1)
+        #expect(codexOnly.projects[0].totalTokens == 500_000)
+        #expect(codexOnly.unattributed?.totalTokens == 50_000)
+    }
 }

@@ -58,6 +58,12 @@ struct QuotaDetailPanelView: View {
                                 store.isShowingUpdatePanel = false
                             }
                         }
+                    } else if store.isShowingProjectUsage {
+                        ProjectUsageView(store: store) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                store.isShowingProjectUsage = false
+                            }
+                        }
                     } else {
                         if let release = store.hasVisibleAvailableUpdate {
                             updateAvailableBanner(release)
@@ -86,6 +92,7 @@ struct QuotaDetailPanelView: View {
                 .animation(.spring(response: 0.28, dampingFraction: 0.82), value: activeDisplayStyle)
                 .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.isShowingAlertSettings)
                 .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.isShowingUpdatePanel)
+                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.isShowingProjectUsage)
                 .padding(16)
             }
             .frame(maxHeight: 590)
@@ -450,6 +457,7 @@ struct QuotaDetailPanelView: View {
     private var panelContentIdentity: String {
         if store.isShowingAlertSettings { return "alert-settings" }
         if store.isShowingUpdatePanel { return "update-panel" }
+        if store.isShowingProjectUsage { return "project-usage" }
         return "\(activeProvider.rawValue)-\(activeDisplayStyle.rawValue)"
     }
 
@@ -589,6 +597,7 @@ struct QuotaDetailPanelView: View {
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                     store.isShowingAlertSettings = false
+                    store.isShowingProjectUsage = false
                     store.isShowingUpdatePanel.toggle()
                 }
             } label: {
@@ -622,6 +631,19 @@ struct QuotaDetailPanelView: View {
             .buttonStyle(ShadcnPressableStyle(pressedScale: 0.94))
             .help("检查与安装 GitHub 自动更新")
 
+            // Per-project token & USD usage entry button (Scheme 1)
+            ShadcnIconButton(
+                systemName: store.isShowingProjectUsage ? "chart.xyaxis.line" : "folder",
+                helpText: store.isShowingProjectUsage ? "返回额度与趋势面板" : "项目 Token 消耗统计",
+                variant: store.isShowingProjectUsage ? .secondary : .ghost
+            ) {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    store.isShowingAlertSettings = false
+                    store.isShowingUpdatePanel = false
+                    store.isShowingProjectUsage.toggle()
+                }
+            }
+
             ShadcnIconButton(
                 systemName: store.isShowingAlertSettings ? "chart.xyaxis.line" : "bell.badge",
                 helpText: store.isShowingAlertSettings ? "返回额度与趋势面板" : "额度提醒与 iMessage 设置",
@@ -629,6 +651,7 @@ struct QuotaDetailPanelView: View {
             ) {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                     store.isShowingUpdatePanel = false
+                    store.isShowingProjectUsage = false
                     store.isShowingAlertSettings.toggle()
                 }
             }
